@@ -1,0 +1,19 @@
+{
+  "name": "lopex-desk",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "instalar": "node --env-file=.env scripts/instalar.js",
+    "testar-email": "node --env-file=.env scripts/testar-email.js",
+    "senha": "node --env-file=.env scripts/redefinir-senha.js",
+    "dev": "node --env-file=.env scripts/dev.js",
+    "test": "node --test test/api.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "pg": "^8.23.1"
+  }
+}
