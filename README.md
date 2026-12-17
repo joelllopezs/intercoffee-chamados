@@ -124,3 +124,10 @@ Rode `npm run instalar` uma vez: ele cria a tabela `anexos`.
 
 Usuário sem histórico é apagado. Com histórico, é arquivado: perde o acesso, o nome
 continua nos chamados e o ramal fica livre.
+
+## Versão celular (app)
+
+No celular o sistema funciona como um app: barra superior, abas embaixo (Chamados, Novo, Avisos, Conta), cartões tocáveis,
+filtros recolhíveis, folhas que sobem de baixo e "puxar para atualizar" nas listas.
+Também pode ser instalado na tela inicial (Android: menu do Chrome > "Instalar app"; iPhone: Compartilhar > "Adicionar à Tela de Início").
+Os ícones e o `manifest.webmanifest` ficam em `public/`.

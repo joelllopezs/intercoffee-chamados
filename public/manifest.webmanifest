@@ -1,30 +1,17 @@
 {
-  "id": "/",
-  "name": "LopeX Desk · Chamados TI",
-  "short_name": "LopeX Desk",
-  "description": "Chamados para o TI Intercoffee",
+  "name": "Chamados TI - Intercoffee",
+  "short_name": "Chamados TI",
+  "description": "Abra e acompanhe chamados para a equipe de TI da Intercoffee.",
   "lang": "pt-BR",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#1d120b",
+  "orientation": "portrait",
+  "background_color": "#2b1a11",
   "theme_color": "#2b1a11",
   "icons": [
-    {
-      "src": "icone-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "icone-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "icone-maskable.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
