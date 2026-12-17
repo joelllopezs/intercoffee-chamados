@@ -2,7 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2b1a11">
+  <meta name="apple-mobile-web-app-title" content="LopeX Desk">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icone-192.png">
+  <link rel="apple-touch-icon" href="icone-apple.png">
   <title>LopeX Desk</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@900&family=Poppins:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="estilo.css">
@@ -11,7 +17,9 @@
   <header id="topo"></header>
   <main id="conteudo"></main>
   <footer id="rodape">© Desenvolvido por LopeX - 2026</footer>
+  <button type="button" id="instalar" hidden>Instalar app</button>
   <dialog id="aviso"></dialog>
+  <script src="instalar.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

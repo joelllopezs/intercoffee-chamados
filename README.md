@@ -106,6 +106,17 @@ Rode `npm run instalar` uma vez: ele cria a tabela `anexos`.
 | Gerar nova senha do usuário da aplicação | `npm run instalar -- --nova-senha-app` |
 | Rodar os testes | `TESTE_DATABASE_URL_DONO=... npm test`, **em um projeto Neon vazio, separado** |
 
+## Modo app (computador e celular)
+
+Depois de publicar (precisa de HTTPS):
+
+- **Computador (Chrome ou Edge):** botão *Instalar app* na tela, ou o ícone de instalar na barra de endereço.
+- **Android (Chrome):** botão *Instalar app*, ou menu ⋮ → *Instalar app*.
+- **iPhone/iPad:** Safari → *Compartilhar* → *Adicionar à Tela de Início*.
+
+O app precisa de internet para abrir e registrar chamados; nada dos chamados fica guardado no aparelho.
+Arquivos: `public/manifest.webmanifest`, `public/sw.js`, `public/instalar.js` e `public/icone-*.png`.
+
 ## Visual
 
 - Foto de fundo das telas de acesso: `public/fundo-cafe.jpg`. Para trocar, substitua o arquivo (de preferência escura e com cerca de 1600 px de largura).

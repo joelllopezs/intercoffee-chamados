@@ -22,7 +22,8 @@ const ir = (rota) => { if (location.hash === rota) desenhar(); else location.has
 
 async function api(rota, corpo, filtros) {
   const url = '/api?' + new URLSearchParams({ r: rota, ...filtros });
-  const resp = await fetch(url, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {});
+  const resp = await fetch(url, corpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {})
+    .catch(() => { throw new Error('Sem conexão. Verifique a internet e tente novamente.'); });
   const dados = await resp.json().catch(() => ({ erro: 'Servidor indisponível.' }));
   if (!resp.ok) {
     if (resp.status === 401 && rota !== 'login' && rota !== 'eu') { eu = null; ir('#/entrar'); }
