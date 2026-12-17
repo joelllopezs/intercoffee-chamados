@@ -128,15 +128,3 @@ label.upload:hover img { transform: rotate(40deg) scale(1.08); }
 .dica { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.35; color: var(--suave); }
 .empresas { max-height: 240px; overflow-y: auto; }
 .empresas label.marcar { display: flex; margin: 4px 0; font-size: 14px; }
-
-/* ---- modo app ---- */
-#instalar { align-self: center; margin: 0 0 14px; }
-#instalar[hidden] { display: none; }
-#aviso li { margin-bottom: 6px; }
-/* áreas do entalhe e da barra de gestos do celular */
-body { padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
-#topo:not(:empty) { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
-@media (max-width: 700px) {
-  input, select, textarea { font-size: 16px; } /* evita o zoom automático do iPhone */
-  #topo:not(:empty) { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
-}

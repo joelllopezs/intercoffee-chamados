@@ -7,7 +7,7 @@ const cabecalhos = require('../vercel.json').headers[0].headers;
 
 process.env.COOKIE_INSEGURO = '1'; // somente local (http)
 const raiz = path.join(__dirname, '../public');
-const tipos = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const tipos = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
 
 http.createServer((req, res) => {
   for (const c of cabecalhos) res.setHeader(c.key, c.value);
