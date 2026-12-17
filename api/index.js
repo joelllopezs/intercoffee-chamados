@@ -4,6 +4,8 @@ const { comSessao } = require('../lib/db');
 const senha = require('../lib/senha');
 const { enviarPendentes } = require('../lib/email');
 const opcoes = require('../lib/opcoes');
+const blob = require('../lib/blob');
+const { Readable } = require('node:stream');
 
 class Erro extends Error {
   constructor(status, mensagem) { super(mensagem); this.status = status; }
@@ -33,6 +35,20 @@ function nomeUsuario(v) {
   if (!/^[a-z0-9._-]{3,30}$/.test(s)) {
     throw new Erro(400, 'O usuário deve ter de 3 a 30 caracteres: letras sem acento, números, ponto, hífen ou _.');
   }
+  return s;
+}
+const ANEXO_MAX = 3 * 1024 * 1024;
+// o tipo vem do conteúdo do arquivo, nunca do nome ou do que o navegador informa
+function tipoPeloConteudo(b) {
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  if (b.length > 5 && b.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+  return null;
+}
+function limparNome(v) {
+  const s = String(v ?? '').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '').trim().slice(-120);
+  if (!s) throw new Erro(400, 'Nome do arquivo inválido.');
   return s;
 }
 function email(v) {
@@ -158,7 +174,37 @@ const liberadas = {
     if (!chamado) throw new Erro(404, 'Chamado não encontrado.');
     const atualizacoes = await q(
       'select id, autor_nome, texto, criado_em from atualizacoes where chamado_id = $1 order by id', [id]);
-    return { chamado, atualizacoes };
+    const anexos = await q(
+      'select id, nome, tipo, tamanho, autor_nome, criado_em from anexos where chamado_id = $1 order by id', [id]);
+    return { chamado, atualizacoes, anexos };
+  },
+
+  // Anexo enviado como JSON (base64): a Vercel limita o corpo a 4,5 MB, por isso o limite de 3 MB por arquivo.
+  'POST anexo-enviar': async ({ q, body }) => {
+    const id = inteiro(body.chamado);
+    const nome = limparNome(body.nome);
+    const dados = Buffer.from(String(body.dados ?? ''), 'base64');
+    if (dados.length < 1) throw new Erro(400, 'Arquivo vazio.');
+    if (dados.length > ANEXO_MAX) throw new Erro(413, 'O arquivo passa de 3 MB.');
+    const tipo = tipoPeloConteudo(dados);
+    if (!tipo) throw new Erro(400, 'Tipo de arquivo não aceito. Use PNG, JPG, WebP ou PDF.');
+    if (!blob.disponivel()) throw new Erro(503, 'Armazenamento de anexos não configurado (Vercel Blob).');
+    // confere acesso e limite antes de gravar o arquivo (RLS: colaborador só vê os próprios chamados)
+    const [ok] = await q('select (select count(*) from anexos where chamado_id = c.id) as total from chamados c where c.id = $1', [id]);
+    if (!ok) throw new Erro(404, 'Chamado não encontrado.');
+    if (Number(ok.total) >= 5) throw new Erro(400, 'Cada chamado aceita até 5 anexos.');
+    const caminho = `chamados/${id}/${crypto.randomUUID()}.${tipo.ext}`;
+    await blob.guardar(caminho, dados, tipo.mime);
+    try {
+      const [{ anexo }] = await q('select anexo_registrar($1,$2,$3,$4,$5) as anexo', [id, nome, tipo.mime, dados.length, caminho]);
+      return { id: anexo };
+    } catch (e) { await blob.apagar(caminho).catch(() => {}); throw e; }
+  },
+
+  'GET anexo': async ({ q, query }) => {
+    const [a] = await q('select nome, tipo, caminho from anexos where id = $1', [inteiro(query.id)]);
+    if (!a) throw new Erro(404, 'Anexo não encontrado.');
+    return { __arquivo: a };
   },
 
   'POST abrir': async ({ q, body }) => {
@@ -235,6 +281,19 @@ function responder(res, status, dados) {
   res.end(JSON.stringify(dados));
 }
 
+async function enviarArquivo(res, a) {
+  const fluxo = await blob.ler(a.caminho);
+  if (!fluxo) throw new Erro(404, 'Arquivo não encontrado no armazenamento.');
+  const imagem = a.tipo.startsWith('image/');
+  res.statusCode = 200;
+  res.setHeader('Content-Type', a.tipo);
+  res.setHeader('Content-Disposition', `${imagem ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Cache-Control', 'private, no-store');
+  Readable.fromWeb(fluxo).pipe(res);
+}
+
 module.exports = async function handler(req, res) {
   try {
     const query = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
@@ -263,6 +322,7 @@ module.exports = async function handler(req, res) {
     });
     // depois de gravado no banco, envia os avisos por e-mail
     if (chave === 'POST abrir' || chave === 'POST atualizar') await enviarPendentes();
+    if (dados?.__arquivo) return enviarArquivo(res, dados.__arquivo);
     responder(res, 200, dados);
   } catch (e) {
     if (e instanceof Erro) return responder(res, e.status, { erro: e.message });

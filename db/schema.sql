@@ -406,12 +406,47 @@ begin
   return resultado;
 end $$;
 
+---------------------------------------------------------------- anexos (arquivos ficam no Vercel Blob; aqui só o registro)
+create table if not exists anexos (
+  id         bigint generated always as identity primary key,
+  chamado_id bigint not null references chamados (id),
+  autor_id   uuid not null references usuarios (id),
+  autor_nome text not null,
+  nome       text not null check (length(nome) between 1 and 120),
+  tipo       text not null,
+  tamanho    int  not null check (tamanho between 1 and 5242880),
+  caminho    text not null,
+  criado_em  timestamptz not null default now()
+);
+create index if not exists anexos_chamado on anexos (chamado_id);
+
+create or replace function anexo_registrar(p_chamado bigint, p_nome text, p_tipo text, p_tamanho int, p_caminho text)
+returns bigint language plpgsql security definer set search_path = public, priv, pg_temp as $$
+declare u usuarios := priv.exigir_login(); c chamados; novo bigint;
+begin
+  select * into c from chamados where id = p_chamado for update;
+  if not found or (c.autor_id <> u.id and u.perfil <> 'ADMIN') then
+    raise exception 'Chamado não encontrado.' using errcode = 'LX404';
+  end if;
+  if (select count(*) from anexos where chamado_id = p_chamado) >= 5 then
+    raise exception 'Cada chamado aceita até 5 anexos.' using errcode = 'LX400';
+  end if;
+  insert into anexos (chamado_id, autor_id, autor_nome, nome, tipo, tamanho, caminho)
+  values (p_chamado, u.id, u.nome || ' ' || u.sobrenome, p_nome, p_tipo, p_tamanho, p_caminho)
+  returning id into novo;
+  insert into atualizacoes (chamado_id, autor_id, autor_nome, texto)
+  values (p_chamado, u.id, u.nome || ' ' || u.sobrenome, 'Anexou o arquivo: ' || p_nome);
+  update chamados set atualizado_em = now() where id = p_chamado;
+  return novo;
+end $$;
+
 ---------------------------------------------------------------- RLS
 alter table usuarios        enable row level security;
 alter table chamados        enable row level security;
 alter table atualizacoes    enable row level security;
 alter table notificacoes    enable row level security;
 alter table auditoria_admin enable row level security;
+alter table anexos          enable row level security;
 
 drop policy if exists ler on usuarios;
 create policy ler on usuarios for select using (id = app_usuario_id() or app_admin());
@@ -419,6 +454,9 @@ drop policy if exists ler on chamados;
 create policy ler on chamados for select using (autor_id = app_liberado_id() or app_admin());
 drop policy if exists ler on atualizacoes;
 create policy ler on atualizacoes for select
+  using (exists (select 1 from chamados c where c.id = chamado_id));  -- herda a regra de chamados
+drop policy if exists ler on anexos;
+create policy ler on anexos for select
   using (exists (select 1 from chamados c where c.id = chamado_id));  -- herda a regra de chamados
 drop policy if exists ler on notificacoes;
 create policy ler on notificacoes for select using (usuario_id = app_liberado_id());
@@ -430,5 +468,5 @@ revoke all on schema priv from public;
 revoke all on all functions in schema public from public;
 revoke all on all functions in schema priv from public;
 grant usage on schema public to lopex_app;
-grant select on usuarios, chamados, atualizacoes, notificacoes, auditoria_admin to lopex_app;
+grant select on usuarios, chamados, atualizacoes, notificacoes, auditoria_admin, anexos to lopex_app;
 grant execute on all functions in schema public to lopex_app;

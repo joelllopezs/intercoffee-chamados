@@ -67,9 +67,32 @@ passa a entrar usando o número do ramal como usuário (ramal de 2 dígitos ganh
 
 ## Publicar na Vercel
 
-1. Envie a pasta para um repositório Git e importe na Vercel (preset "Other").
-2. Em *Environment Variables*, cadastre `DATABASE_URL` (e `CODIGO_EMPRESA`, se quiser).
+1. Envie a pasta para um repositório Git (o `.gitignore` já exclui `.env`, `node_modules` e `.anexos`) e importe na Vercel (preset "Other").
+2. Em *Settings → Environment Variables*, cadastre (Production):
+
+   | Variável | Valor |
+   |---|---|
+   | `DATABASE_URL` | a que o `npm run instalar` mostrou (usuário `lopex_app`). Use o host **com `-pooler`** do Neon |
+   | `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_REMETENTE` | os do Microsoft 365 |
+   | `EMAIL_TI` | e-mail(s) central(is) do TI |
+   | `APP_URL` | endereço do sistema na Vercel (link do e-mail) |
+   | `CODIGO_EMPRESA` | opcional, só se o endereço for público |
+   | `BLOB_READ_WRITE_TOKEN` | criada **sozinha** ao vincular o Blob (próximo item) |
+
 3. **Não** cadastre `DATABASE_URL_DONO` na Vercel: ela ignora as proteções do banco.
+4. Depois de cadastrar ou mudar variáveis, faça **Redeploy** (elas só valem em deploys novos).
+
+### Anexos (Vercel Blob)
+
+Os anexos (PNG, JPG, WebP e PDF; até 3 MB cada; até 5 por chamado) ficam no Vercel Blob, numa loja **privada**:
+o arquivo nunca tem link público, só é entregue por `/api?r=anexo` depois de conferir quem está logado.
+
+1. Na Vercel: *Storage* → loja Blob → deve estar com acesso **Private**. Se foi criada como *Public*, crie outra como *Private* (o tipo não muda depois).
+2. Na loja, clique em **Connect Project** e escolha este projeto, marcando Production (e Preview, se usar). Isso cria `BLOB_READ_WRITE_TOKEN` nas variáveis.
+3. Redeploy. Sem o vínculo, o envio de anexo responde "Armazenamento de anexos não configurado".
+
+Rodando local (`npm run dev`) sem Blob, os anexos vão para a pasta `.anexos/`, só para teste.
+Rode `npm run instalar` uma vez: ele cria a tabela `anexos`.
 
 ## Dia a dia
 
@@ -99,4 +122,3 @@ passa a entrar usando o número do ramal como usuário (ramal de 2 dígitos ganh
 
 Usuário sem histórico é apagado. Com histórico, é arquivado: perde o acesso, o nome
 continua nos chamados e o ramal fica livre.
-# intercoffee-chamados

@@ -61,6 +61,28 @@ function formulario(campos, rotuloBotao, enviar, classeBotao = 'largo') {
     },
   }, campos, botao, erro);
 }
+// ---------- anexos (PNG, JPG, WebP ou PDF; até 3 MB cada; até 5 por chamado)
+const ANEXO_MAX = 3 * 1024 * 1024;
+const tamanho = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+function campoAnexos(rotulo = 'Anexos (opcional: PNG, JPG, WebP ou PDF, até 3 MB cada)') {
+  return h('label', {}, rotulo, h('input', { type: 'file', name: 'anexos', multiple: true, accept: 'image/png,image/jpeg,image/webp,application/pdf' }));
+}
+async function paraBase64(arquivo) {
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+// Envia um a um; devolve as mensagens de erro (o chamado já existe, então um anexo ruim não o derruba).
+async function enviarAnexos(chamado, arquivos) {
+  const erros = [];
+  for (const f of arquivos) {
+    if (f.size > ANEXO_MAX) { erros.push(`${f.name}: passa de 3 MB.`); continue; }
+    try { await api('anexo-enviar', { chamado, nome: f.name, dados: await paraBase64(f) }); }
+    catch (e) { erros.push(`${f.name}: ${e.message}`); }
+  }
+  return erros;
+}
 function tabela(colunas, linhas, vazio) {
   if (!linhas.length) return h('p', { class: 'suave' }, vazio);
   return h('div', { class: 'tabela' }, h('table', {},
@@ -160,15 +182,36 @@ const telas = {
     campo('Título', 'titulo', { minlength: 3, maxlength: 120, placeholder: 'Ex.: impressora não imprime' }),
     selecao('Categoria', 'categoria', opcoes.categorias),
     h('label', {}, 'Descrição', h('textarea', { name: 'descricao', required: true, minlength: 3, maxlength: 4000 })),
-  ], 'Enviar chamado', async (d) => { const { id } = await api('abrir', d); ir(`#/chamado/${id}`); }, ''))],
+    campoAnexos(),
+  ], 'Enviar chamado', async (d, form) => {
+    const arquivos = [...form.elements.anexos.files];
+    if (arquivos.length > 5) throw new Error('Envie no máximo 5 anexos.');
+    const { id } = await api('abrir', { titulo: d.titulo, categoria: d.categoria, descricao: d.descricao });
+    const erros = await enviarAnexos(id, arquivos);
+    ir(`#/chamado/${id}`);
+    if (erros.length) setTimeout(() => alert(`Chamado aberto, mas alguns anexos não foram enviados:\n${erros.join('\n')}`), 300);
+  }, ''))],
 
   async chamado(id) {
-    const { chamado: c, atualizacoes } = await api('chamado', null, { id });
+    const { chamado: c, atualizacoes, anexos } = await api('chamado', null, { id });
     return [
       cabecalho(`#${c.id} · ${c.titulo}`, selo(c.status)),
       h('div', { class: 'cartao' },
         h('p', { class: 'suave' }, `${c.autor} · ramal ${c.ramal} · ${c.setor} · ${c.filial} · ${c.categoria} · aberto em ${data(c.criado_em)}`),
         h('p', { class: 'descricao' }, c.descricao)),
+      h('div', { class: 'cartao' }, h('h2', {}, 'Anexos'),
+        anexos.length ? anexos.map((a) => h('div', { class: 'linha' },
+          h('a', { href: `/api?r=anexo&id=${a.id}`, target: '_blank', rel: 'noopener' }, a.nome),
+          h('span', { class: 'suave' }, ` · ${tamanho(a.tamanho)} · ${a.autor_nome} · ${data(a.criado_em)}`)))
+          : h('p', { class: 'suave' }, 'Nenhum anexo.'),
+        anexos.length < 5 && formulario([campoAnexos('Adicionar anexo')], 'Enviar anexo', async (d, form) => {
+          const arquivos = [...form.elements.anexos.files];
+          if (!arquivos.length) throw new Error('Escolha um arquivo.');
+          if (arquivos.length + anexos.length > 5) throw new Error('Cada chamado aceita até 5 anexos.');
+          const erros = await enviarAnexos(c.id, arquivos);
+          if (erros.length) throw new Error(erros.join(' '));
+          desenhar();
+        }, 'claro')),
       eu.perfil === 'ADMIN' && h('div', { class: 'cartao' }, h('h2', {}, 'Registrar atendimento'), formulario([
         h('div', { class: 'grade' },
           selecao('Status', 'status', Object.entries(STATUS), c.status),

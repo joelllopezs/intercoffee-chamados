@@ -23,6 +23,7 @@ function cliente() {
     if (novo) cookie = novo.split(';')[0];
     return { status: resp.status, ...(await resp.json()) };
   };
+  chamar.bruto = (rota, filtros) => fetch(`${base}/api?${new URLSearchParams({ r: rota, ...filtros })}`, { headers: { cookie } });
   chamar.hashSessao = () => crypto.createHash('sha256').update(cookie.split('=')[1]).digest('hex');
   return chamar;
 }
@@ -264,4 +265,37 @@ test('envio pelo Microsoft 365 (Graph): cada colaborador no seu e-mail, um remet
   assert.equal(para('ti-equipe@empresa.test').filter((e) => e.message.subject.includes('Sem acesso ao sistema')).length, 2);
   for (const k of ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_REMETENTE', 'EMAIL_TI']) delete process.env[k];
   Object.assign(process.env, resend);
+});
+
+test('anexos: só o dono e o TI veem; tipo vem do conteúdo; limites', async () => {
+  process.env.ANEXOS_PASTA = require('os').tmpdir() + '/lopex-anexos-' + Date.now();
+  const gil = cliente(), hugo = cliente();
+  await gil('cadastrar', pessoa('Gil', '280'));
+  await hugo('cadastrar', pessoa('Hugo', '281'));
+  const { id } = await gil('abrir', { titulo: 'Erro na tela', descricao: 'Segue print', categoria: 'Sistemas / Software' });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)]);
+  const enviar = (c, dados, nome = 'tela.png') => c('anexo-enviar', { chamado: id, nome, dados: dados.toString('base64') });
+
+  const ok = await enviar(gil, png, '../../etc/passwd<x>.png');
+  assert.equal(ok.status, 200);
+  assert.equal((await enviar(hugo, png)).status, 404, 'outro colaborador não anexa no chamado alheio');
+  assert.equal((await enviar(gil, Buffer.from('MZ executavel'), 'a.png')).status, 400);
+  assert.equal((await enviar(gil, Buffer.alloc(3 * 1024 * 1024 + 1, 0x25), 'grande.pdf')).status, 413);
+
+  const { anexos } = await gil('chamado', null, { id });
+  assert.equal(anexos.length, 1);
+  assert.ok(!/[\/<>]/.test(anexos[0].nome), 'nome higienizado');
+
+  for (const [quem, esperado] of [[gil, 200], [admin, 200], [hugo, 404]]) {
+    const r = await quem.bruto('anexo', { id: ok.id });
+    assert.equal(r.status, esperado);
+    if (esperado === 200) {
+      assert.equal(r.headers.get('content-type'), 'image/png');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+      assert.deepEqual(Buffer.from(await r.arrayBuffer()), png);
+    }
+  }
+  for (let i = 0; i < 4; i++) assert.equal((await enviar(admin, png, `x${i}.png`)).status, 200);
+  assert.equal((await enviar(gil, png, 'sexto.png')).status, 400);
+  delete process.env.ANEXOS_PASTA;
 });

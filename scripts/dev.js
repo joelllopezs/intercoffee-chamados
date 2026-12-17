@@ -7,14 +7,14 @@ const cabecalhos = require('../vercel.json').headers[0].headers;
 
 process.env.COOKIE_INSEGURO = '1'; // somente local (http)
 const raiz = path.join(__dirname, '../public');
-const tipos = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const tipos = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 http.createServer((req, res) => {
   for (const c of cabecalhos) res.setHeader(c.key, c.value);
   const caminho = new URL(req.url, 'http://x').pathname;
   if (caminho === '/api') {
     let corpo = '';
-    req.on('data', (p) => { corpo += p; if (corpo.length > 1e5) req.destroy(); });
+    req.on('data', (p) => { corpo += p; if (corpo.length > 4.5e6) req.destroy(); });
     req.on('end', () => {
       try { req.body = corpo ? JSON.parse(corpo) : {}; } catch { req.body = {}; }
       api(req, res);

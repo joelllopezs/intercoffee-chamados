@@ -92,7 +92,7 @@ body:has(#conteudo > .centro)::before {
   /* esmaecido: a foto vai se apagando para o tom do café em direção ao centro, destacando o login;
      o canto superior esquerdo escurece à parte para a logo ter contraste */
   background:
-    radial-gradient(ellipse 60% 70% at 50% 50%, rgb(29 18 11 / .88) 65%, rgb(29 18 11 / .66) 85%, rgb(29 18 11 / .22) 100%),
+    radial-gradient(ellipse 60% 70% at 50% 50%, rgb(29 18 11 / .88) 0%, rgb(29 18 11 / .66) 45%, rgb(29 18 11 / .22) 100%),
     url(fundo-cafe.jpg) center / cover no-repeat;
 }
 body:has(#conteudo > .centro) #rodape { color: #ecdcc8; text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
