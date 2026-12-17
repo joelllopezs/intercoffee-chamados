@@ -99,6 +99,8 @@ Rode `npm run instalar` uma vez: ele cria a tabela `anexos`.
 | Tarefa | Como |
 |---|---|
 | Mudar setores ou categorias | `lib/opcoes.js` |
+| Aceitar só e-mails da empresa no cadastro | `DOMINIO_EMAIL=intercoffee.com.br` no `.env` e na Vercel (vários domínios: separe por vírgula) |
+| Mudar as opções da categoria Sankhya (portais, módulos, empresas) | bloco `sankhya` em `lib/opcoes.js` |
 | Admin único esqueceu a senha | `npm run senha -- <usuario>` |
 | Atualizar o banco após mudar `db/schema.sql` | `npm run instalar` (funções e políticas; mudança de coluna exige `alter table`) |
 | Gerar nova senha do usuário da aplicação | `npm run instalar -- --nova-senha-app` |

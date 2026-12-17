@@ -37,6 +37,37 @@ function nomeUsuario(v) {
   }
   return s;
 }
+// Categoria Sankhya: escolhas obrigatórias conforme o tipo de pedido.
+function dadosSankhya(v) {
+  const o = opcoes.sankhya, s = v && typeof v === 'object' ? v : {};
+  const tipo = escolha(s.tipo, o.tipos, 'tipo do pedido (Sankhya)');
+  if (tipo === 'Portal') {
+    const portal = escolha(s.portal, o.portais, 'portal');
+    const problema = escolha(s.problema, [...o.problemas, ...(o.problemasExtra[portal] || [])], 'problema');
+    return { detalhes: { tipo, portal, problema }, resumo: `Sankhya · Portal de ${portal}\nProblema: ${problema}` };
+  }
+  if (tipo === 'Permissão de tela') {
+    const tela = texto(s.tela, 'nome exato da tela', 2, 120);
+    const modulo = escolha(s.modulo, o.modulos, 'módulo');
+    const especiais = [...new Set(Array.isArray(s.especiais) ? s.especiais : [])];
+    for (const e of especiais) escolha(e, o.especiais, 'permissões especiais');
+    return {
+      detalhes: { tipo, tela, modulo, especiais },
+      resumo: `Sankhya · Permissão de tela\nTela: ${tela}\nMódulo: ${modulo}\nPermissões especiais: ${especiais.join(', ') || 'nenhuma'}`,
+    };
+  }
+  const pedidas = [...new Set((Array.isArray(s.empresas) ? s.empresas : []).map(String))];
+  if (!pedidas.length || pedidas.length > o.empresas.length) throw new Erro(400, 'Selecione ao menos uma empresa.');
+  const empresas = pedidas.map((c) => {
+    const e = o.empresas.find(([codigo]) => codigo === c);
+    if (!e) throw new Erro(400, 'Selecione uma empresa válida.');
+    return e;
+  });
+  return {
+    detalhes: { tipo, empresas: empresas.map(([c]) => c) },
+    resumo: `Sankhya · Acesso a empresa\n${empresas.map(([c, n]) => `Empresa: ${c} - ${n}`).join('\n')}`,
+  };
+}
 const ANEXO_MAX = 3 * 1024 * 1024;
 // o tipo vem do conteúdo do arquivo, nunca do nome ou do que o navegador informa
 function tipoPeloConteudo(b) {
@@ -56,6 +87,16 @@ function email(v) {
   if (s.length > 120 || !/^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/.test(s)) throw new Erro(400, 'Informe um e-mail válido.');
   return s;
 }
+// Cadastro público e e-mail do próprio colaborador: tem de ser o e-mail da empresa.
+// DOMINIO_EMAIL (ex.: intercoffee.com.br; aceita vários, separados por vírgula) liga a verificação do domínio.
+const dominios = () => String(process.env.DOMINIO_EMAIL || '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+function emailEmpresa(v) {
+  const s = email(v), lista = dominios();
+  if (lista.length && !lista.includes(s.split('@')[1])) {
+    throw new Erro(400, `Use o e-mail da empresa (${lista.map((d) => '@' + d).join(' ou ')}). E-mails pessoais não são aceitos.`);
+  }
+  return s;
+}
 const uuid = (v) => {
   if (!/^[0-9a-f-]{36}$/i.test(String(v))) throw new Erro(400, 'Identificador inválido.');
   return v;
@@ -64,10 +105,10 @@ const inteiro = (v) => {
   if (!/^\d{1,12}$/.test(String(v))) throw new Erro(400, 'Número de chamado inválido.');
   return v;
 };
-const dadosPessoa = (b) => [
+const dadosPessoa = (b, publico = false) => [
   texto(b.nome, 'nome', 1, 60), texto(b.sobrenome, 'sobrenome', 1, 80), ramal(b.ramal),
   escolha(b.setor, opcoes.setores, 'setor'), escolha(b.filial, opcoes.filiais, 'filial'),
-  nomeUsuario(b.usuario), email(b.email),
+  nomeUsuario(b.usuario), publico ? emailEmpresa(b.email) : email(b.email),
 ];
 
 function lerCookie(req) {
@@ -95,12 +136,12 @@ async function entrar(res, usuarioId) {
 
 // ---------- rotas públicas
 const publicas = {
-  'GET opcoes': async () => ({ ...opcoes, exigeCodigo: Boolean(process.env.CODIGO_EMPRESA) }),
+  'GET opcoes': async () => ({ ...opcoes, exigeCodigo: Boolean(process.env.CODIGO_EMPRESA), dominiosEmail: dominios() }),
 
   'POST cadastrar': async ({ body, res }) => {
     const codigo = process.env.CODIGO_EMPRESA;
     if (codigo && body.codigo !== codigo) throw new Erro(403, 'Código da empresa incorreto.');
-    const pessoa = dadosPessoa(body); // "perfil" enviado pelo navegador é ignorado
+    const pessoa = dadosPessoa(body, true); // "perfil" enviado pelo navegador é ignorado
     if (!senha.validar(body.senha)) throw new Erro(400, SENHA_CURTA);
     if (body.senha !== body.confirmacao) throw new Erro(400, 'As senhas não conferem.');
     const hash = await senha.gerarHash(body.senha);
@@ -130,7 +171,7 @@ const logadas = {
   },
 
   'POST meu-email': async ({ q, body }) => {
-    await q('select auth_definir_email($1)', [email(body.email)]);
+    await q('select auth_definir_email($1)', [emailEmpresa(body.email)]);
     return {};
   },
 
@@ -208,9 +249,14 @@ const liberadas = {
   },
 
   'POST abrir': async ({ q, body }) => {
-    const [{ id }] = await q('select chamado_abrir($1,$2,$3) as id', [
-      texto(body.titulo, 'título', 3, 120), texto(body.descricao, 'descrição', 3, 4000),
-      escolha(body.categoria, opcoes.categorias, 'categoria')]);
+    const categoria = escolha(body.categoria, opcoes.categorias, 'categoria');
+    let descricao = texto(body.descricao, 'descrição', 3, 3500), detalhes = null;
+    if (categoria === 'Sankhya') {
+      const s = dadosSankhya(body.sankhya);
+      detalhes = s.detalhes; descricao = `${s.resumo}\n\n${descricao}`;
+    }
+    const [{ id }] = await q('select chamado_abrir($1,$2,$3,$4) as id', [
+      texto(body.titulo, 'título', 3, 120), descricao, categoria, detalhes]);
     return { id };
   },
 

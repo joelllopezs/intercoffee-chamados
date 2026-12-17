@@ -40,8 +40,9 @@ function campoUsuario(valor) {
     pattern: '[A-Za-z0-9._\\-]{3,30}', title: 'Letras sem acento, números, ponto, hífen ou _',
     placeholder: 'ex.: maria.souza', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' });
 }
-const campoEmail = (valor) => campo('E-mail (recebe as atualizações dos chamados)', 'email',
-  { type: 'email', value: valor, maxlength: 120, autocomplete: 'email' });
+const campoEmail = (valor) => h('label', {}, 'E-mail da empresa (recebe as atualizações dos chamados)',
+  h('input', { name: 'email', required: true, type: 'email', value: valor, maxlength: 120, autocomplete: 'email', placeholder: 'seu.nome@intercoffee.com.br' }),
+  h('small', { class: 'dica' }, h('b', {}, 'Use o e-mail da empresa. '), 'Não use e-mail pessoal (Gmail, Hotmail, Outlook...): as atualizações dos chamados são enviadas para ele.'));
 function selecao(rotulo, nome, itens, valor, vazio) {
   const pares = itens.map((i) => (Array.isArray(i) ? i : [i, i]));
   return h('label', {}, rotulo, h('select', { name: nome, required: !vazio },
@@ -65,7 +66,16 @@ function formulario(campos, rotuloBotao, enviar, classeBotao = 'largo') {
 const ANEXO_MAX = 3 * 1024 * 1024;
 const tamanho = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 function campoAnexos(rotulo = 'Anexos (opcional: PNG, JPG, WebP ou PDF, até 3 MB cada)') {
-  return h('label', {}, rotulo, h('input', { type: 'file', name: 'anexos', multiple: true, accept: 'image/png,image/jpeg,image/webp,application/pdf' }));
+  const entrada = h('input', { type: 'file', name: 'anexos', multiple: true, accept: 'image/png,image/jpeg,image/webp,application/pdf' });
+  const nomes = h('span', { class: 'upload-nomes' }, 'Nenhum arquivo escolhido');
+  entrada.addEventListener('change', () => {
+    const f = [...entrada.files];
+    nomes.textContent = !f.length ? 'Nenhum arquivo escolhido' : f.length === 1 ? f[0].name : `${f.length} arquivos: ${f.map((x) => x.name).join(', ')}`;
+  });
+  return h('div', { class: 'campo-upload' }, h('span', { class: 'upload-rotulo' }, rotulo),
+    h('label', { class: 'upload' }, entrada,
+      h('img', { src: 'grao-cafe.svg', alt: '', width: 34, height: 34 }),
+      h('span', { class: 'upload-texto' }, h('b', {}, 'Escolher arquivos'), nomes)));
 }
 async function paraBase64(arquivo) {
   const bytes = new Uint8Array(await arquivo.arrayBuffer());
@@ -178,19 +188,58 @@ const telas = {
       h('div', { class: 'cartao' }, listaChamados(chamados))];
   },
 
-  novo: () => [cabecalho('Novo chamado'), h('div', { class: 'cartao' }, formulario([
+  novo() {
+    // Categoria Sankhya: escolhas obrigatórias que mudam conforme o tipo do pedido
+    const sk = opcoes.sankhya, extra = h('div', { class: 'sankhya' });
+    const trocar = (nome, fn) => {
+      const sel = selecao(nome[0], nome[1], nome[2]); sel.querySelector('select').addEventListener('change', (e) => fn(e.target.value));
+      return sel;
+    };
+    const blocoTipo = (t) => {
+      const filhos = [];
+      if (t === 'Portal') {
+        const problemas = h('div', {});
+        const mostrar = (p) => problemas.replaceChildren(p ? selecao('Problema', 'sk_problema', [...sk.problemas, ...(sk.problemasExtra[p] || [])]) : '');
+        filhos.push(trocar(['Portal', 'sk_portal', sk.portais], mostrar), problemas);
+      } else if (t === 'Permissão de tela') {
+        filhos.push(
+          campo('Nome exato da tela', 'sk_tela', { maxlength: 120, placeholder: 'Como aparece no Sankhya' }),
+          selecao('Módulo', 'sk_modulo', sk.modulos),
+          h('fieldset', { class: 'especiais' }, h('legend', {}, 'Permissões especiais (marque as que precisa)'),
+            sk.especiais.map((e) => h('label', { class: 'marcar' }, h('input', { type: 'checkbox', name: 'sk_especiais', value: e }), e))));
+      } else if (t === 'Acesso a empresa') {
+        filhos.push(h('fieldset', { class: 'especiais empresas' }, h('legend', {}, 'Empresas (marque todas as que precisa)'),
+          sk.empresas.map(([c, n]) => h('label', { class: 'marcar' }, h('input', { type: 'checkbox', name: 'sk_empresas', value: c }), `${c} - ${n}`))));
+      }
+      return filhos;
+    };
+    const blocoCategoria = (c) => extra.replaceChildren(...(c === 'Sankhya'
+      ? [trocar(['O que você precisa no Sankhya?', 'sk_tipo', sk.tipos], (t) => { tipoArea.replaceChildren(...blocoTipo(t)); }), tipoArea] : []));
+    const tipoArea = h('div', {});
+    const categoria = selecao('Categoria', 'categoria', opcoes.categorias);
+    categoria.querySelector('select').addEventListener('change', (e) => { tipoArea.replaceChildren(); blocoCategoria(e.target.value); });
+    return [cabecalho('Novo chamado'), h('div', { class: 'cartao' }, formulario([
     campo('Título', 'titulo', { minlength: 3, maxlength: 120, placeholder: 'Ex.: impressora não imprime' }),
-    selecao('Categoria', 'categoria', opcoes.categorias),
-    h('label', {}, 'Descrição', h('textarea', { name: 'descricao', required: true, minlength: 3, maxlength: 4000 })),
+    categoria, extra,
+    h('label', {}, 'Descrição', h('textarea', { name: 'descricao', required: true, minlength: 3, maxlength: 3500 })),
     campoAnexos(),
   ], 'Enviar chamado', async (d, form) => {
     const arquivos = [...form.elements.anexos.files];
     if (arquivos.length > 5) throw new Error('Envie no máximo 5 anexos.');
-    const { id } = await api('abrir', { titulo: d.titulo, categoria: d.categoria, descricao: d.descricao });
+    if (d.categoria === 'Sankhya' && d.sk_tipo === 'Acesso a empresa' && !new FormData(form).getAll('sk_empresas').length) {
+      throw new Error('Marque ao menos uma empresa.');
+    }
+    const corpo = { titulo: d.titulo, categoria: d.categoria, descricao: d.descricao };
+    if (d.categoria === 'Sankhya') {
+      corpo.sankhya = { tipo: d.sk_tipo, portal: d.sk_portal, problema: d.sk_problema, tela: d.sk_tela, modulo: d.sk_modulo,
+        especiais: new FormData(form).getAll('sk_especiais'), empresas: new FormData(form).getAll('sk_empresas') };
+    }
+    const { id } = await api('abrir', corpo);
     const erros = await enviarAnexos(id, arquivos);
     ir(`#/chamado/${id}`);
     if (erros.length) setTimeout(() => alert(`Chamado aberto, mas alguns anexos não foram enviados:\n${erros.join('\n')}`), 300);
-  }, ''))],
+  }, ''))];
+  },
 
   async chamado(id) {
     const { chamado: c, atualizacoes, anexos } = await api('chamado', null, { id });

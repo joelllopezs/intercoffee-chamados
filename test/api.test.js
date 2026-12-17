@@ -299,3 +299,40 @@ test('anexos: só o dono e o TI veem; tipo vem do conteúdo; limites', async () 
   assert.equal((await enviar(gil, png, 'sexto.png')).status, 400);
   delete process.env.ANEXOS_PASTA;
 });
+
+test('categoria Sankhya: escolhas obrigatórias e validadas no servidor', async () => {
+  const lia = cliente();
+  await lia('cadastrar', pessoa('Lia', '290'));
+  const base = { titulo: 'Preciso no Sankhya', descricao: 'Detalhe', categoria: 'Sankhya' };
+  const abrir = (sankhya) => lia('abrir', { ...base, sankhya });
+  assert.equal((await lia('abrir', base)).status, 400, 'sem escolhas');
+  assert.equal((await abrir({ tipo: 'Portal', portal: 'Vendas' })).status, 400, 'falta o problema');
+  assert.equal((await abrir({ tipo: 'Portal', portal: 'Vendas', problema: 'Erro ao Enviar ao WMS' })).status, 400, 'WMS só na Movimentação Interna');
+  assert.equal((await abrir({ tipo: 'Permissão de tela', tela: 'Pedido de Venda', modulo: 'Inventado' })).status, 400);
+  assert.equal((await abrir({ tipo: 'Permissão de tela', tela: 'Pedido de Venda', modulo: 'WMS', especiais: ['Apagar tudo'] })).status, 400);
+  assert.equal((await abrir({ tipo: 'Acesso a empresa', empresas: ['123'] })).status, 400);
+  assert.equal((await abrir({ tipo: 'Acesso a empresa', empresas: [] })).status, 400, 'ao menos uma empresa');
+
+  const a = await abrir({ tipo: 'Portal', portal: 'Movimentação Interna', problema: 'Erro ao Enviar ao WMS' });
+  assert.equal(a.status, 200);
+  const b = await abrir({ tipo: 'Permissão de tela', tela: 'Pedido de Venda', modulo: 'Comercial', especiais: ['Impressão', 'Excluir'] });
+  const c = await abrir({ tipo: 'Acesso a empresa', empresas: ['999', '106', '999'] });
+  assert.ok([b, c].every((r) => r.status === 200));
+  const { chamado } = await lia('chamado', null, { id: a.id });
+  assert.match(chamado.descricao, /Portal de Movimentação Interna\nProblema: Erro ao Enviar ao WMS\n\nDetalhe/);
+  assert.deepEqual(chamado.detalhes, { tipo: 'Portal', portal: 'Movimentação Interna', problema: 'Erro ao Enviar ao WMS' });
+  assert.match((await lia('chamado', null, { id: b.id })).chamado.descricao, /Tela: Pedido de Venda\nMódulo: Comercial\nPermissões especiais: Impressão, Excluir/);
+  assert.match((await lia('chamado', null, { id: c.id })).chamado.descricao, /Empresa: 999 - CONSOLIDADA 9, 10, 11 E 12 \(12 MATRIZ\)\nEmpresa: 106 - INTERCOFFEE COM E INDUSTRIA LTDA/);
+  assert.equal((await lia('abrir', { ...base, categoria: 'Outros', descricao: 'x y z', sankhya: { tipo: 'Portal' } })).status, 200, 'outras categorias ignoram');
+});
+
+test('e-mail da empresa: com DOMINIO_EMAIL, cadastro público recusa e-mail pessoal', async () => {
+  process.env.DOMINIO_EMAIL = 'empresa.test';
+  const z = cliente();
+  const p = pessoa('Zeca', '295');
+  const r1 = await z('cadastrar', { ...p, email: 'zeca@gmail.com' });
+  assert.equal(r1.status, 400); assert.match(r1.erro, /e-mail da empresa/i);
+  assert.equal((await z('cadastrar', { ...p, email: 'zeca@empresa.test' })).status, 200);
+  assert.equal((await z('opcoes')).dominiosEmail[0], 'empresa.test');
+  delete process.env.DOMINIO_EMAIL;
+});

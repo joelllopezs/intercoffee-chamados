@@ -223,12 +223,14 @@ begin
 end $$;
 
 ---------------------------------------------------------------- chamados
-create or replace function chamado_abrir(p_titulo text, p_descricao text, p_categoria text) returns bigint
+alter table chamados add column if not exists detalhes jsonb;  -- escolhas estruturadas (ex.: categoria Sankhya)
+drop function if exists chamado_abrir(text, text, text);
+create or replace function chamado_abrir(p_titulo text, p_descricao text, p_categoria text, p_detalhes jsonb default null) returns bigint
 language plpgsql security definer set search_path = public, priv, pg_temp as $$
 declare u usuarios := priv.exigir_login(); novo bigint;
 begin
-  insert into chamados (autor_id, titulo, descricao, categoria, filial, setor)
-  values (u.id, p_titulo, p_descricao, p_categoria, u.filial, u.setor) returning id into novo;
+  insert into chamados (autor_id, titulo, descricao, categoria, filial, setor, detalhes)
+  values (u.id, p_titulo, p_descricao, p_categoria, u.filial, u.setor, p_detalhes) returning id into novo;
   insert into atualizacoes (chamado_id, autor_id, autor_nome, texto)
   values (novo, u.id, u.nome || ' ' || u.sobrenome, 'Chamado aberto.');
   insert into fila_email_ti (chamado_id, assunto, detalhe)
