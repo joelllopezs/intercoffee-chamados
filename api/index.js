@@ -268,7 +268,7 @@ const liberadas = {
   },
 
   // chave pública para o navegador se inscrever; null = avisos push não configurados
-  'GET push-chave': async () => ({ chave: push.chavePublica() }),
+  'GET push-chave': async () => ({ chave: await push.chavePublica() }),
 
   'POST push-inscrever': async ({ q, body }) => {
     const endpoint = String(body.endpoint ?? '');

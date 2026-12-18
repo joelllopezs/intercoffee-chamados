@@ -338,7 +338,7 @@ test('e-mail da empresa: com DOMINIO_EMAIL, cadastro público recusa e-mail pess
 });
 
 test('avisos push: colaborador só recebe atualização do próprio chamado; só admin recebe chamado novo', async () => {
-  const webpush = require('web-push');
+  const webpush = await import('web-push');
   const push = require('../lib/push');
   const chaves = webpush.generateVAPIDKeys();
   process.env.VAPID_PUBLIC_KEY = chaves.publicKey;
