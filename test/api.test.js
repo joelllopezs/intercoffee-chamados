@@ -336,3 +336,74 @@ test('e-mail da empresa: com DOMINIO_EMAIL, cadastro público recusa e-mail pess
   assert.equal((await z('opcoes')).dominiosEmail[0], 'empresa.test');
   delete process.env.DOMINIO_EMAIL;
 });
+
+test('avisos push: colaborador só recebe atualização do próprio chamado; só admin recebe chamado novo', async () => {
+  const webpush = require('web-push');
+  const push = require('../lib/push');
+  const chaves = webpush.generateVAPIDKeys();
+  process.env.VAPID_PUBLIC_KEY = chaves.publicKey;
+  process.env.VAPID_PRIVATE_KEY = chaves.privateKey;
+  process.env.VAPID_ASSUNTO = 'mailto:ti@empresa.test';
+  const saidos = [];
+  let falha = null;
+  push.__trocarEnvio(async (insc, carga) => {
+    if (falha) throw falha;
+    saidos.push({ endpoint: insc.endpoint, ...JSON.parse(carga) });
+  });
+  const aparelho = (host, id) => ({ endpoint: `https://${host}/${id}`, chaves: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } });
+
+  // avisos dos testes anteriores (push ainda desligado) não contam
+  const limpo = new Client({ connectionString: dono });
+  await limpo.connect();
+  await limpo.query('update notificacoes set push_pendente = false');
+  await limpo.end();
+
+  const pri = cliente(), outro = cliente();
+  assert.equal((await pri('cadastrar', pessoa('Pri', '297'))).status, 200);
+  assert.equal((await outro('cadastrar', pessoa('Outro', '298'))).status, 200);
+  assert.equal((await pri('push-chave')).chave, chaves.publicKey);
+
+  // só serviços de push reais são aceitos (o servidor nunca chama um endereço qualquer)
+  assert.equal((await pri('push-inscrever', aparelho('127.0.0.1', 'x'))).status, 400);
+  assert.equal((await pri('push-inscrever', aparelho('evil.example.com', 'x'))).status, 400);
+  assert.equal((await pri('push-inscrever', { ...aparelho('fcm.googleapis.com', 'x'), endpoint: 'http://fcm.googleapis.com/x' })).status, 400);
+  assert.equal((await cliente()('push-inscrever', aparelho('fcm.googleapis.com', 'x'))).status, 401);
+
+  const dePri = aparelho('fcm.googleapis.com', 'pri'), doAdmin = aparelho('web.push.apple.com', 'adm'), deOutro = aparelho('fcm.googleapis.com', 'outro');
+  assert.equal((await pri('push-inscrever', dePri)).status, 200);
+  assert.equal((await admin('push-inscrever', doAdmin)).status, 200);
+  assert.equal((await outro('push-inscrever', deOutro)).status, 200);
+
+  // chamado novo: só o admin é avisado (quem abriu não recebe, nem outro colaborador)
+  const { id } = await pri('abrir', { titulo: 'Teclado falhando', descricao: 'Teclas travam', categoria: 'Impressora' });
+  assert.deepEqual(saidos.map((s) => s.endpoint), [doAdmin.endpoint]);
+  assert.equal(saidos[0].titulo, `Novo chamado #${id}`);
+  assert.equal(saidos[0].corpo, "Pri: Teclado falhando");
+  assert.equal(saidos[0].url, `/#/chamado/${id}`);
+
+  // atualização: só quem abriu o chamado é avisado
+  saidos.length = 0;
+  assert.equal((await admin('atualizar', { id, status: 'EM_ANDAMENTO', categoria: 'Impressora', texto: 'Indo aí' })).status, 200);
+  assert.deepEqual(saidos.map((s) => s.endpoint), [dePri.endpoint]);
+  assert.equal(saidos[0].titulo, `Chamado #${id} atualizado`);
+  assert.match(saidos[0].corpo, /Aberto → Em andamento\nTeclado falhando/);
+
+  // quem saiu da conta deixa de receber
+  saidos.length = 0;
+  assert.equal((await pri('push-remover', { endpoint: dePri.endpoint })).status, 200);
+  await admin('atualizar', { id, status: 'AGUARDANDO', categoria: 'Impressora', texto: 'Peça' });
+  assert.equal(saidos.length, 0);
+
+  // aparelho que o serviço de push diz não existir mais é apagado
+  await pri('push-inscrever', dePri);
+  falha = Object.assign(new Error('gone'), { statusCode: 410 });
+  await admin('atualizar', { id, status: 'RESOLVIDO', categoria: 'Impressora', texto: 'Feito' });
+  falha = null;
+  const db = new Client({ connectionString: dono });
+  await db.connect();
+  assert.equal((await db.query('select count(*)::int n from push_inscricoes where endpoint = $1', [dePri.endpoint])).rows[0].n, 0);
+  // o aparelho do outro colaborador continua e nunca recebeu nada
+  assert.equal((await db.query('select count(*)::int n from push_inscricoes where endpoint = $1', [deOutro.endpoint])).rows[0].n, 1);
+  await db.end();
+  assert.ok(!saidos.some((s) => s.endpoint === deOutro.endpoint));
+});

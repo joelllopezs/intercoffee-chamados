@@ -76,6 +76,7 @@ passa a entrar usando o número do ramal como usuário (ramal de 2 dígitos ganh
    | `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_REMETENTE` | os do Microsoft 365 |
    | `EMAIL_TI` | e-mail(s) central(is) do TI |
    | `APP_URL` | endereço do sistema na Vercel (link do e-mail) |
+   | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | chaves dos avisos push no celular (`npm run chaves-push`) |
    | `CODIGO_EMPRESA` | opcional, só se o endereço for público |
    | `BLOB_READ_WRITE_TOKEN` | criada **sozinha** ao vincular o Blob (próximo item) |
 
@@ -131,3 +132,21 @@ No celular o sistema funciona como um app: barra superior, abas embaixo (Chamado
 filtros recolhíveis, folhas que sobem de baixo e "puxar para atualizar" nas listas.
 Também pode ser instalado na tela inicial (Android: menu do Chrome > "Instalar app"; iPhone: Compartilhar > "Adicionar à Tela de Início").
 Os ícones e o `manifest.webmanifest` ficam em `public/`.
+
+## Avisos push no celular
+
+Complemento do e-mail (que continua sendo o aviso garantido). Quem recebe:
+
+- **Colaborador:** só as atualizações dos chamados que ele abriu.
+- **Admin (TI):** só a abertura de chamados novos.
+
+Para ligar:
+
+1. `npm install` e `npm run chaves-push`; copie as duas linhas (`VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY`) para o `.env` e para as variáveis da Vercel.
+   Opcional: `VAPID_ASSUNTO=mailto:ti@empresa.com.br` (sem isso usa o `APP_URL` ou o primeiro `EMAIL_TI`). Não troque as chaves depois de em uso.
+2. `npm run instalar` de novo, para criar a tabela dos aparelhos (não apaga nada nem cria outro admin).
+3. Republique na Vercel.
+4. Cada pessoa toca em **Ativar** no convite da tela inicial ou em **Conta > Avisos no celular**.
+
+No iPhone (iOS 16.4 ou mais novo) só funciona com o sistema instalado na tela inicial. No Android funciona direto no Chrome.
+Ao sair da conta, o aparelho deixa de receber os avisos de quem saiu. Sem as chaves, o recurso fica desligado e o resto do sistema não muda.

@@ -55,7 +55,41 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('on');
   clearTimeout(tToast); tToast = setTimeout(() => t.classList.remove('on'), 5000);
 }
+// ---------- avisos push no celular
+const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const ehIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const base64ParaBytes = (s) => Uint8Array.from(atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function inscricaoPush() {
+  if (!pushSuportado()) return null;
+  return (await navigator.serviceWorker.ready).pushManager.getSubscription();
+}
+const enviarInscricao = (sub) => { const j = sub.toJSON(); return api('push-inscrever', { endpoint: j.endpoint, chaves: j.keys }); };
+async function ativarPush() {
+  const { chave } = await api('push-chave');
+  if (!chave) throw new Error('Os avisos no celular ainda não foram ligados pelo TI.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notificações bloqueadas. Libere nas configurações do aparelho e tente de novo.');
+  const reg = await navigator.serviceWorker.ready;
+  const opcoesPush = { userVisibleOnly: true, applicationServerKey: base64ParaBytes(chave) };
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe(opcoesPush);
+  await enviarInscricao(sub);
+}
+async function desativarPush() {
+  try {
+    const sub = await inscricaoPush();
+    if (!sub) return;
+    await api('push-remover', { endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe();
+  } catch { /* sem suporte ou sem inscrição */ }
+}
+// aparelho já autorizado: garante que o aviso vá para quem está logado agora
+function sincronizarPush() {
+  if (!eu || !pushSuportado() || Notification.permission !== 'granted') return;
+  inscricaoPush().then((sub) => sub && enviarInscricao(sub)).catch(() => {});
+}
 async function sair() {
+  await desativarPush(); // o próximo a usar este aparelho não recebe os avisos de quem saiu
   await api('sair', {}).catch(() => {});
   eu = null; filtros = {}; naoLidas = 0; ir('#/inicio');
 }
@@ -510,9 +544,54 @@ function menuConta() {
     h('div', { class: 'menu-conta' },
       eu.perfil === 'ADMIN' && item('chamados', 'Meus chamados', () => ir('#/chamados')),
       eu.perfil === 'ADMIN' && item('mais', 'Abrir chamado', () => ir('#/novo')),
+      itemAvisos(),
       item('chave', 'Alterar senha', () => ir('#/senha')),
       item('sair', 'Sair', sair, 'sair'))),
   []);
+}
+
+// "Avisos no celular": liga e desliga os avisos push neste aparelho
+function itemAvisos() {
+  const detalhe = h('small', {}, '');
+  const botao = h('button', { class: 'item-menu' }, icone('sino', 22), h('span', { class: 'item-texto' }, 'Avisos no celular', detalhe));
+  const mostrar = async () => {
+    if (!pushSuportado()) {
+      detalhe.textContent = ehIphone() && !instalado() ? 'No iPhone, instale o app na tela inicial para ativar' : 'Este navegador não permite avisos';
+      botao.disabled = true; return;
+    }
+    const ligado = Notification.permission === 'granted' && !!(await inscricaoPush().catch(() => null));
+    botao.dataset.ligado = ligado ? '1' : '';
+    detalhe.textContent = ligado ? 'Ativados. Toque para desativar' : Notification.permission === 'denied' ? 'Bloqueados nas configurações do aparelho' : 'Desativados. Toque para ativar';
+    botao.classList.toggle('ligado', ligado);
+  };
+  botao.addEventListener('click', async () => {
+    botao.disabled = true;
+    try {
+      if (botao.dataset.ligado) { await desativarPush(); toast('Avisos desativados neste aparelho.'); }
+      else { await ativarPush(); toast('Avisos ativados! Você será avisado das atualizações.'); }
+    } catch (e) { toast(e.message); }
+    botao.disabled = false; mostrar();
+  });
+  mostrar();
+  return botao;
+}
+
+// convite discreto (no celular, uma vez) para ligar os avisos
+function faixaAvisos() {
+  try { if (localStorage.getItem('lx_sem_convite_push')) return null; } catch { /* sem armazenamento: mostra */ }
+  if (!eu || !pushSuportado() || Notification.permission !== 'default') return null;
+  const faixa = h('div', { class: 'faixa-avisos so-movel' },
+    icone('sino', 24),
+    h('span', { class: 'faixa-texto' }, h('b', {}, 'Receber avisos no celular?'), h('small', {}, eu.perfil === 'ADMIN' ? 'Seja avisado quando abrirem um chamado.' : 'Seja avisado quando o TI atualizar seu chamado.')),
+    h('button', { onclick: async (ev) => {
+      ev.target.disabled = true;
+      try { await ativarPush(); toast('Avisos ativados!'); faixa.remove(); } catch (e) { toast(e.message); ev.target.disabled = false; }
+    } }, 'Ativar'),
+    h('button', { class: 'claro faixa-fechar', 'aria-label': 'Agora não', onclick: () => {
+      try { localStorage.setItem('lx_sem_convite_push', '1'); } catch { /* ignora */ }
+      faixa.remove();
+    } }, '×'));
+  return faixa;
 }
 
 function topo() {
@@ -551,14 +630,15 @@ function topo() {
 }
 
 const inicial = () => (eu.perfil === 'ADMIN' ? '#/painel' : '#/chamados');
-function aposLogin() { ir(inicial()); contarNotificacoes(); }
+let destino = ''; // chamado que a pessoa tentou abrir (ex.: pelo aviso push) antes de entrar
+function aposLogin() { const d = destino; destino = ''; ir(d || inicial()); contarNotificacoes(); sincronizarPush(); }
 
 async function desenhar() {
   const minha = ++vez;
   const [, nome = '', parametro] = location.hash.split('/');
   fechar();
   let tela;
-  if (!eu) tela = publicas[nome] || publicas.entrar;
+  if (!eu) { if (nome === 'chamado') destino = location.hash; tela = publicas[nome] || publicas.entrar; }
   else if (eu.trocar_senha) tela = telaSenha;
   else if (!eu.email) tela = telaEmail;
   else {
@@ -578,7 +658,8 @@ async function desenhar() {
   clearTimeout(espera);
   if (conteudo instanceof Element && conteudo.classList.contains('centro')) conteudo = [lxCanto(), conteudo];
   if (minha !== vez) return;
-  $('#conteudo').replaceChildren(...[conteudo].flat().filter(Boolean));
+  const convite = ['chamados', 'painel'].includes(nome) ? faixaAvisos() : null;
+  $('#conteudo').replaceChildren(...[convite, conteudo].flat().filter(Boolean));
   $('#conteudo').classList.toggle('entra', mudouDeTela);
   if (mudouDeTela) window.scrollTo(0, 0);
   rotaAnterior = rota;
@@ -625,6 +706,11 @@ async function contarNotificacoes() {
     opcoes = await api('opcoes');
     eu = await api('eu').then((r) => r.usuario, () => null);
   } catch (e) { return $('#conteudo').replaceChildren(h('p', { class: 'erro' }, e.message)); }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.ir && eu) ir(e.data.ir); }); // toque no aviso com o app aberto
+  }
+  sincronizarPush();
   window.addEventListener('hashchange', (e) => { try { anterior = new URL(e.oldURL).hash; } catch { anterior = ''; } desenhar(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) contarNotificacoes(); });
   setInterval(contarNotificacoes, 60000);

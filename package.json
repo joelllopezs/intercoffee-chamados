@@ -10,11 +10,13 @@
     "testar-email": "node --env-file=.env scripts/testar-email.js",
     "senha": "node --env-file=.env scripts/redefinir-senha.js",
     "dev": "node --env-file=.env scripts/dev.js",
-    "test": "node --test test/api.test.js"
+    "test": "node --test test/api.test.js",
+    "chaves-push": "node scripts/gerar-chaves-push.js"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
     "bcryptjs": "^3.0.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
   }
 }

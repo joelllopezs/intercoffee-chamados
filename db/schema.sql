@@ -98,6 +98,21 @@ alter table notificacoes alter column email_pendente set default true;
 alter table notificacoes add column if not exists email_tentativas int not null default 0;
 alter table notificacoes add column if not exists email_reservado_ate timestamptz;
 
+-- Avisos push no celular: um por notificação (colaborador: atualização do próprio chamado; admin: chamado novo).
+-- Avisos já existentes não são enviados; os novos nascem pendentes. O e-mail continua sendo o aviso garantido.
+alter table notificacoes add column if not exists push_pendente boolean not null default false;
+alter table notificacoes alter column push_pendente set default true;
+create table if not exists push_inscricoes (
+  id         bigint generated always as identity primary key,
+  usuario_id uuid not null references usuarios (id) on delete cascade,
+  endpoint   text not null unique,
+  p256dh     text not null,
+  auth       text not null,
+  criado_em  timestamptz not null default now()
+);
+create index if not exists push_inscricoes_usuario on push_inscricoes (usuario_id);
+alter table push_inscricoes enable row level security;  -- sem política: a aplicação só usa as funções
+
 -- Fila do e-mail central da equipe de TI (EMAIL_TI): recebe todos os chamados e atualizações.
 create table if not exists fila_email_ti (
   id            bigint generated always as identity primary key,
@@ -330,6 +345,47 @@ $$;
 create or replace function email_enviado(p_id bigint) returns void
 language sql security definer set search_path = public, priv, pg_temp as $$
   update notificacoes set email_pendente = false where id = p_id
+$$;
+
+-- Inscrição de um aparelho nos avisos push. Se o aparelho já era de outra pessoa, passa a ser de quem entrou agora.
+create or replace function push_inscrever(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public, priv, pg_temp as $$
+declare u usuarios := priv.exigir_login();
+begin
+  insert into push_inscricoes (usuario_id, endpoint, p256dh, auth) values (u.id, p_endpoint, p_p256dh, p_auth)
+  on conflict (endpoint) do update set usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth;
+  -- no máximo 10 aparelhos por pessoa: os mais antigos saem
+  delete from push_inscricoes where usuario_id = u.id and id not in (
+    select id from push_inscricoes where usuario_id = u.id order by id desc limit 10);
+end $$;
+
+create or replace function push_remover(p_endpoint text) returns void
+language plpgsql security definer set search_path = public, priv, pg_temp as $$
+declare u usuarios := priv.exigir_login();
+begin
+  delete from push_inscricoes where endpoint = p_endpoint and usuario_id = u.id;
+end $$;
+
+-- Reserva os avisos recentes (até 10 min) e devolve um registro por aparelho inscrito. Cada aviso sai uma única vez.
+create or replace function push_reservar()
+returns table (id bigint, chamado_id bigint, texto text, detalhe text, inscricao_id bigint, endpoint text, p256dh text, auth text)
+language sql security definer set search_path = public, priv, pg_temp as $$
+  with fila as (
+    select n.id from notificacoes n join usuarios u on u.id = n.usuario_id
+    where n.push_pendente and n.criado_em > now() - interval '10 minutes'
+      and u.ativo and u.excluido_em is null
+    order by n.id limit 20 for update of n skip locked
+  ), reservados as (
+    update notificacoes n set push_pendente = false from fila where n.id = fila.id returning n.*
+  )
+  select r.id, r.chamado_id, r.texto, r.detalhe, s.id, s.endpoint, s.p256dh, s.auth
+  from reservados r join push_inscricoes s on s.usuario_id = r.usuario_id order by r.id
+$$;
+
+-- Aparelho que o serviço de push informou não existir mais
+create or replace function push_expirada(p_id bigint) returns void
+language sql security definer set search_path = public, priv, pg_temp as $$
+  delete from push_inscricoes where id = p_id
 $$;
 
 ---------------------------------------------------------------- administração

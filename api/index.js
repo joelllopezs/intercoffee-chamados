@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { comSessao } = require('../lib/db');
 const senha = require('../lib/senha');
 const { enviarPendentes } = require('../lib/email');
+const push = require('../lib/push');
 const opcoes = require('../lib/opcoes');
 const blob = require('../lib/blob');
 const { Readable } = require('node:stream');
@@ -170,6 +171,12 @@ const logadas = {
     return {};
   },
 
+  // aparelho deixa de receber avisos (chamado também ao sair da conta)
+  'POST push-remover': async ({ q, body }) => {
+    await q('select push_remover($1)', [texto(body.endpoint, 'aparelho', 10, 1000)]);
+    return {};
+  },
+
   'POST meu-email': async ({ q, body }) => {
     await q('select auth_definir_email($1)', [emailEmpresa(body.email)]);
     return {};
@@ -258,6 +265,16 @@ const liberadas = {
     const [{ id }] = await q('select chamado_abrir($1,$2,$3,$4) as id', [
       texto(body.titulo, 'título', 3, 120), descricao, categoria, detalhes]);
     return { id };
+  },
+
+  // chave pública para o navegador se inscrever; null = avisos push não configurados
+  'GET push-chave': async () => ({ chave: push.chavePublica() }),
+
+  'POST push-inscrever': async ({ q, body }) => {
+    const endpoint = String(body.endpoint ?? '');
+    if (!push.inscricaoValida(endpoint, body.chaves)) throw new Erro(400, 'Aparelho não aceito para avisos.');
+    await q('select push_inscrever($1,$2,$3)', [endpoint, body.chaves.p256dh, body.chaves.auth]);
+    return {};
   },
 
   'GET notificacoes': async ({ q }) => ({ notificacoes: await q(
@@ -366,8 +383,8 @@ module.exports = async function handler(req, res) {
       if (eu.perfil !== 'ADMIN') throw new Erro(403, 'Acesso restrito ao TI.');
       return administrativas[chave]({ ...ctx, q, eu });
     });
-    // depois de gravado no banco, envia os avisos por e-mail
-    if (chave === 'POST abrir' || chave === 'POST atualizar') await enviarPendentes();
+    // depois de gravado no banco, envia os avisos por e-mail e push (juntos, um não espera o outro)
+    if (chave === 'POST abrir' || chave === 'POST atualizar') await Promise.all([enviarPendentes(), push.enviarPush()]);
     if (dados?.__arquivo) return enviarArquivo(res, dados.__arquivo);
     responder(res, 200, dados);
   } catch (e) {
